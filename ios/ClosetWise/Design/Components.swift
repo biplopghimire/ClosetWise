@@ -56,6 +56,7 @@ struct ItemTile: View {
 struct ItemImage: View {
     let item: WardrobeItem
     var body: some View {
+        let _ = PhotoLibrary.shared.version   // redraw when the photo arrives
         RoundedRectangle(cornerRadius: 8)
             .fill(Theme.mint)
             .overlay(
@@ -127,10 +128,42 @@ struct SectionHeader: View {
     }
 }
 
+/// Fixed ends of the 1–5 dressiness scale (1 Lounge on the left, 5 Formal on the right), with the
+/// chosen level's name in the middle. The ends never move, so they read as the scale, not the answer.
+struct DressinessScale: View {
+    let level: Int
+
+    var body: some View {
+        let labels = StylePreferences.dressinessLabels
+        let index = max(0, min(labels.count - 1, level - 1))
+        ZStack {
+            HStack {
+                end("1 · \(labels[0])", chosen: index == 0)
+                Spacer()
+                end("5 · \(labels[labels.count - 1])", chosen: index == labels.count - 1)
+            }
+            Text(labels[index])
+                .fontWeight(.semibold)
+                .foregroundStyle(Theme.ink)
+                .opacity(index == 0 || index == labels.count - 1 ? 0 : 1)   // the end label already says it
+        }
+        .font(.caption2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Level \(level) of 5, \(labels[index]). 1 is \(labels[0]), 5 is \(labels[labels.count - 1]).")
+    }
+
+    private func end(_ text: String, chosen: Bool) -> some View {
+        Text(text)
+            .fontWeight(chosen ? .semibold : .regular)
+            .foregroundStyle(chosen ? Theme.ink : Theme.secondaryText)
+    }
+}
+
 /// The item's photo when it has one, otherwise its drawn garment (no background).
 struct ItemArtwork: View {
     let item: WardrobeItem
     var body: some View {
+        let _ = PhotoLibrary.shared.version   // redraw when the photo arrives
         if let name = item.photo, let image = ClosetStore.photo(name) {
             Image(uiImage: image).resizable().scaledToFit().blendMode(.multiply)
         } else {
@@ -146,6 +179,7 @@ struct GarmentPiece: View {
     let item: WardrobeItem
 
     var body: some View {
+        let _ = PhotoLibrary.shared.version   // redraw when the photo arrives
         if let name = item.photo, let image = ClosetStore.photo(name) {
             if ClosetStore.isCutout(name) {
                 Image(uiImage: image).resizable().scaledToFit()

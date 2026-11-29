@@ -111,6 +111,7 @@ enum Warmth {
         case .trousers: w = 2
         case .skirt: w = name.contains("mini") ? 0.6 : 1.2
         case .shorts: w = 0.2
+        case .dress: w = name.contains("mini") ? 0.8 : name.contains("maxi") || name.contains("knit") ? 2 : 1.4
         case .shoes: w = isOpenShoe(item) ? 0 : name.contains("boot") ? 1 : 0.5
         }
         if ["wool", "cashmere", "fleece", "down", "shearling", "sherpa", "corduroy", "flannel"].contains(where: material.contains) { w += 1 }

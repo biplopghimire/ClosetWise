@@ -205,9 +205,11 @@ final class Cloud {
             if (try? data.write(to: url, options: .atomic)) != nil {
                 uploaded.insert(name)
                 fetched += 1
+                // Show photos as they land rather than only after the whole closet has downloaded.
+                if fetched % 4 == 0 { PhotoLibrary.shared.photosChanged() }
             }
         }
-        if fetched > 0 { store.items = store.items }   // redraw tiles with the new photos
+        if fetched > 0 { PhotoLibrary.shared.photosChanged() }   // redraw garments with the new photos
     }
 
     // MARK: Account (email + password)

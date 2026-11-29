@@ -97,6 +97,7 @@ private struct RailSlot: View {
 
     /// Turned to face you, a piece shows its real photo on the hanger; otherwise its drawing.
     @ViewBuilder private var front: some View {
+        let _ = PhotoLibrary.shared.version   // redraw when the photo arrives
         if let name = item.photo, ClosetStore.photo(name) != nil {
             if ClosetStore.isCutout(name) {
                 // A cut-out hangs like the drawing: hanger behind, inside the collar.

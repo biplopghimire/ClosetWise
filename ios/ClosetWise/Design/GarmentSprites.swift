@@ -21,10 +21,14 @@ final class GarmentSprites {
 
     func cached(_ item: WardrobeItem, size: CGSize) -> UIImage? { cache.object(forKey: key(item, size)) }
 
+    func removeAll() { cache.removeAllObjects() }
+
     /// The garment's picture at this size, drawing it the first time it's needed.
     @discardableResult
     func image(_ item: WardrobeItem, size: CGSize) -> UIImage? {
         if let hit = cached(item, size: size) { return hit }
+        // A photo still downloading would be drawn as artwork; don't keep that under the photo's key.
+        let photoMissing = item.photo.map { ClosetStore.photo($0) == nil } ?? false
         let pad = Self.pad
         let content = GarmentPiece(item: item)
             .frame(width: size.width, height: size.height)
@@ -33,6 +37,7 @@ final class GarmentSprites {
         let renderer = ImageRenderer(content: content)
         renderer.scale = scale
         guard let image = renderer.uiImage else { return nil }
+        if photoMissing { return image }
         let bytes = Int((size.width + 2 * pad) * (size.height + 2 * pad) * scale * scale * 4)
         cache.setObject(image, forKey: key(item, size), cost: bytes)
         return image
@@ -60,16 +65,11 @@ final class GarmentSprites {
 struct GarmentSprite: View {
     let item: WardrobeItem
     let size: CGSize
-    private let image: UIImage?
-
-    init(item: WardrobeItem, size: CGSize) {
-        self.item = item
-        self.size = size
-        image = GarmentSprites.shared.image(item, size: size)
-    }
 
     var body: some View {
-        if let image {
+        // Reading the version redraws this piece when its photo arrives after the closet loaded.
+        let _ = PhotoLibrary.shared.version
+        if let image = GarmentSprites.shared.image(item, size: size) {
             Image(uiImage: image).resizable()
                 .frame(width: size.width + 2 * GarmentSprites.pad, height: size.height + 2 * GarmentSprites.pad)
                 .frame(width: size.width, height: size.height)

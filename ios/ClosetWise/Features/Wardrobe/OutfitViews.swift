@@ -40,13 +40,12 @@ struct OutfitBoard: View {
                 piece(bottom, as: .bottom)
                     .offset(x: s * 0.12, y: s * 0.17)
             }
-            if let top = outfit.top {
-                piece(top, as: .top)
-                    .offset(x: outfit.layer == nil ? -s * 0.08 : s * 0.04, y: -s * 0.12)
-            }
             if let dress = outfit.dress {
                 piece(dress, as: .dress)
                     .offset(x: outfit.layer == nil ? 0 : s * 0.08, y: -s * 0.02)
+            } else if let top = outfit.top {
+                piece(top, as: .top)
+                    .offset(x: outfit.layer == nil ? -s * 0.08 : s * 0.04, y: -s * 0.12)
             }
             piece(outfit.shoes, as: .shoes)
                 .offset(x: -s * 0.24, y: s * 0.36)

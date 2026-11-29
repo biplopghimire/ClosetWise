@@ -16,7 +16,7 @@ import Observation
 final class OutfitBuilder {
     struct Entry: Identifiable, Hashable {
         let id: UUID
-        /// nil = "none" (only in optional rows: layer, accessory).
+        /// nil = "none" (only in optional rows: layer, accessory, and the bottom under a dress).
         let item: WardrobeItem?
     }
 
@@ -25,8 +25,6 @@ final class OutfitBuilder {
         var entries: [Entry]
         var id: OutfitSlot { slot }
     }
-
-    enum Mode { case separates, dress }
 
     /// Where the sparkle-badged pieces came from.
     enum SuggestionSource: Equatable { case gemini, closetWise }
@@ -60,9 +58,8 @@ final class OutfitBuilder {
     @ObservationIgnored private var closetSignature = ""
     @ObservationIgnored private var suggestionTask: Task<Void, Never>?
 
-    var mode: Mode { outfit?.dress == nil ? .separates : .dress }
     var hasDresses: Bool { items.contains { $0.category == .dress } }
-    var hasSeparates: Bool { items.contains { $0.category == .top } && items.contains { $0.category == .bottom } }
+    private var hasSeparates: Bool { items.contains { $0.category == .top } && items.contains { $0.category == .bottom } }
     /// The closet can make at least one outfit.
     var canBuild: Bool { items.contains { $0.category == .shoes } && (hasSeparates || hasDresses) }
     var lockedItems: [WardrobeItem] { locked.compactMap { outfit?.item(in: $0) } }
@@ -126,27 +123,30 @@ final class OutfitBuilder {
         suggest()
     }
 
-    /// Switches between separates and a dress, keeping shoes and layer if they're locked.
-    func setMode(_ new: Mode) {
-        guard new != mode else { return }
-        locked.subtract([.top, .bottom, .dress])
-        let looks = OutfitEngine.best(from: items, locked: lockedItems, signals: signals, limit: 40)
-        let wanted = looks.filter { ($0.dress != nil) == (new == .dress) }
-        guard !wanted.isEmpty else { return }
-        picks = OutfitEngine.picks(from: wanted, fixed: Set(lockedItems.map(\.id)))
-        showPick(0)
-        suggest()
-    }
-
     /// The user swiped a row to another piece.
     func select(_ slot: OutfitSlot, entry id: UUID?) {
         guard let id, let outfit, let row = rows.first(where: { $0.slot == slot }),
               let entry = row.entries.first(where: { $0.id == id }) else { return }
         guard outfit.item(in: slot)?.id != entry.item?.id else { return }
-        if let changed = OutfitEngine.replacing(slot, with: entry.item, in: outfit, from: items, signals: signals) {
+        if let changed = OutfitEngine.replacing(slot, with: entry.item, in: outfit, from: items, signals: signals,
+                                                keepBottom: locked.contains(.bottom)) {
             self.outfit = changed
             pickIndex = picks.firstIndex { $0.id == changed.id }
+            // Swiping to a dress took the bottom off (or back to a top put one on): update that row.
+            if slot != .bottom, changed.bottom?.id != outfit.bottom?.id || changed.isOptional(.bottom) != outfit.isOptional(.bottom) {
+                refreshBottomRow(for: changed)
+            }
         }
+    }
+
+    /// Gives the bottom row its "No bottom" card while a dress is on (and takes it away for a top),
+    /// keeping the other cards where they are, then scrolls it to the outfit's bottom.
+    private func refreshBottomRow(for look: Outfit) {
+        guard let index = rows.firstIndex(where: { $0.slot == .bottom }) else { return }
+        var entries = rows[index].entries.filter { $0.item != nil }
+        if look.isOptional(.bottom) { entries.insert(Entry(id: Self.noneID, item: nil), at: 0) }
+        rows[index].entries = entries
+        selection[.bottom] = look.bottom?.id ?? Self.noneID
     }
 
     /// Puts the suggested pieces on: the top suggestion in every unlocked row.
@@ -193,7 +193,7 @@ final class OutfitBuilder {
             let ranked = OutfitEngine.alternatives(for: slot, in: look, from: items, signals: signals)
             guard !ranked.isEmpty || look.item(in: slot) != nil else { return nil }
             var entries = ranked.map { Entry(id: $0.id, item: $0) }
-            if slot.isOptional { entries.insert(Entry(id: Self.noneID, item: nil), at: 0) }
+            if look.isOptional(slot) { entries.insert(Entry(id: Self.noneID, item: nil), at: 0) }
             return Row(slot: slot, entries: entries)
         }
         selection = Dictionary(uniqueKeysWithValues: rows.map { ($0.slot, look.item(in: $0.slot)?.id ?? Self.noneID) })

@@ -35,7 +35,8 @@ enum CaptureGuide: String, CaseIterable, Identifiable {
         case .outerwear: .jacket
         case .pants: .trousers
         case .shorts: .shorts
-        case .skirt, .dress: .skirt
+        case .skirt: .skirt
+        case .dress: .dress
         case .shoes: .shoes
         }
     }
@@ -257,7 +258,7 @@ struct GarmentSilhouette: Shape {
     }
 }
 
-/// Simple dress outline for the guide (there's no dress drawing).
+/// Simple dress outline for the camera guide (shaped for laying a dress flat).
 private struct DressOutline: Shape {
     func path(in r: CGRect) -> Path {
         var p = Path()

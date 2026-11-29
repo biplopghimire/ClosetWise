@@ -95,11 +95,14 @@ struct ConfirmProductView: View {
                     }
                 }
 
-                field("How dressy", trailing: StylePreferences.dressinessLabels[item.formality - 1]) {
-                    Picker("How dressy", selection: $item.formality) {
-                        ForEach(1...5, id: \.self) { Text("\($0)").tag($0) }
+                field("How dressy") {
+                    VStack(spacing: 6) {
+                        Picker("How dressy", selection: $item.formality) {
+                            ForEach(1...5, id: \.self) { Text("\($0)").tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        DressinessScale(level: item.formality)
                     }
-                    .pickerStyle(.segmented)
                 }
 
                 HStack(spacing: 12) {
@@ -191,6 +194,7 @@ extension GarmentKind {
         case .trousers: "Jeans / trousers"
         case .skirt: "Skirt"
         case .shorts: "Shorts"
+        case .dress: "Dress / jumpsuit"
         case .shoes: "Shoes"
         }
     }

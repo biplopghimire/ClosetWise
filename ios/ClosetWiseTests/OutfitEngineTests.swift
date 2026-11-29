@@ -66,7 +66,7 @@ final class OutfitEngineTests: XCTestCase {
 
     // MARK: Engine v2
 
-    private let dress = WardrobeItem(name: "Black slip dress", category: .dress, kind: .skirt, color: "black", hex: 0x1D1D1F,
+    private let dress = WardrobeItem(name: "Black slip dress", category: .dress, kind: .dress, color: "black", hex: 0x1D1D1F,
                                      material: "satin", fit: .fitted, style: "smart casual", formality: 3)
     private let cap = WardrobeItem(name: "Navy cap", category: .accessory, kind: .shoes, color: "navy", hex: 0x23324F,
                                    material: "cotton", fit: .regular, style: "casual", formality: 1)
@@ -80,7 +80,8 @@ final class OutfitEngineTests: XCTestCase {
             XCTAssertEqual(Set(outfits.map(\.id)).count, outfits.count)
         }
         let dressLooks = OutfitEngine.outfits(with: dress, from: closet)
-        XCTAssertTrue(dressLooks.allSatisfy { $0.top == nil && $0.bottom == nil && $0.dress?.id == dress.id })
+        XCTAssertTrue(dressLooks.allSatisfy { $0.top?.id == dress.id && $0.bottom == nil && $0.dress?.id == dress.id },
+                      "a dress goes in the top slot with no bottom by default")
     }
 
     func testOutfitsWithAPieceIgnoreTodaysWeather() {
@@ -136,10 +137,34 @@ final class OutfitEngineTests: XCTestCase {
         XCTAssertEqual(swapped?.shoes.id, shoes.last!.id)
         XCTAssertEqual(swapped?.top?.id, tee.id, "swapping shoes leaves the rest alone")
 
-        let withDress = OutfitEngine.replacing(.dress, with: dress, in: look, from: closet + [dress])
-        XCTAssertNil(withDress?.top)
-        XCTAssertNil(withDress?.bottom)
-        XCTAssertEqual(withDress?.dress?.id, dress.id, "choosing a dress replaces the top and bottom")
+        let withDress = OutfitEngine.replacing(.top, with: dress, in: look, from: closet + [dress])
+        XCTAssertEqual(withDress?.top?.id, dress.id)
+        XCTAssertNil(withDress?.bottom, "choosing a dress takes the bottom off")
+        XCTAssertEqual(withDress?.dress?.id, dress.id)
+        XCTAssertTrue(withDress?.isOptional(.bottom) ?? false, "under a dress, the bottom row can be empty")
+
+        let keptBottom = OutfitEngine.replacing(.top, with: dress, in: look, from: closet + [dress], keepBottom: true)
+        XCTAssertEqual(keptBottom?.bottom?.id, look.bottom?.id, "a locked bottom stays under the dress")
+
+        let addedBottom = withDress.flatMap { OutfitEngine.replacing(.bottom, with: look.bottom, in: $0, from: closet + [dress]) }
+        XCTAssertEqual(addedBottom?.dress?.id, dress.id)
+        XCTAssertEqual(addedBottom?.bottom?.id, look.bottom?.id, "the user can add a bottom under a dress")
+
+        let backToTop = withDress.flatMap { OutfitEngine.replacing(.top, with: tee, in: $0, from: closet + [dress]) }
+        XCTAssertEqual(backToTop?.top?.id, tee.id)
+        XCTAssertNotNil(backToTop?.bottom, "going back to a top puts a bottom back on")
+        XCTAssertNil(backToTop?.dress)
+    }
+
+    func testDressesAreInTheTopRowAndLockedDressSkipsBottoms() {
+        let closet = SampleData.wardrobe + [dress]
+        let look = OutfitEngine.rank(from: closet).first!
+        let tops = OutfitEngine.alternatives(for: .top, in: look, from: closet)
+        XCTAssertTrue(tops.contains { $0.id == dress.id }, "dresses are swipeable in the top row")
+        XCTAssertEqual(OutfitSlot(.dress), .top)
+        let locked = OutfitEngine.ranking(from: closet, locked: [dress]).outfits
+        XCTAssertFalse(locked.isEmpty)
+        XCTAssertTrue(locked.allSatisfy { $0.dress?.id == dress.id && $0.bottom == nil })
     }
 
     func testPicksAreGenuinelyDifferentOutfits() {

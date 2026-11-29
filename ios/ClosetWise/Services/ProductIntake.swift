@@ -46,6 +46,7 @@ enum AttributeGuesser {
         case .tee, .knit, .hoodie, .shirt: .top
         case .jacket, .coat: .outerwear
         case .trousers, .skirt, .shorts: .bottom
+        case .dress: .dress
         case .shoes: .shoes
         }
     }
@@ -56,6 +57,7 @@ enum AttributeGuesser {
         case .top: .tee
         case .outerwear: .jacket
         case .bottom: .trousers
+        case .dress: .dress
         case .shoes: .shoes
         default: .shirt
         }
@@ -74,6 +76,9 @@ enum AttributeGuesser {
         if has(t, ["sweatpant", "trackpant", "track pant", "jogger", "slacks"]) { return .trousers }
         if has(t, ["hoodie", "sweatshirt", "zip-up"]) { return .hoodie }
         if has(t, ["shorts"]) { return .shorts }
+        // "Dress shirt", "dress pants" and "dress shoes" aren't dresses (shoes are caught above).
+        if has(t, ["dress", "gown", "jumpsuit", "romper", "sundress", "pinafore"])
+            && !has(t, ["shirt", "pant", "trouser", "sock"]) { return .dress }
         if has(t, ["skirt"]) { return .skirt }
         if has(t, ["jean", "trouser", "pant", "chino", "legging", "jogger", "cargo", "bottom"]) { return .trousers }
         if has(t, ["polo"]) { return .shirt }
@@ -117,7 +122,7 @@ enum AttributeGuesser {
         switch kind {
         case .hoodie, .shorts: return 1
         case .tee: return has(t, ["polo"]) ? 2 : 1
-        case .shirt, .coat, .skirt: return 3
+        case .shirt, .coat, .skirt, .dress: return 3
         default: return 2
         }
     }

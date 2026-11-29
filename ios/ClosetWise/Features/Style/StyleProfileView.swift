@@ -225,12 +225,9 @@ struct StyleProfileView: View {
         )
         let current = prefs.wrappedValue.dressiness ?? Int(store.learned.formality.rounded())
         return VStack(alignment: .leading, spacing: 6) {
-            SectionHeader(title: "How dressed up, usually", trailing: StylePreferences.dressinessLabels[max(0, min(4, current - 1))])
+            SectionHeader(title: "How dressed up, usually")
             Slider(value: value, in: 1...5, step: 1)
-            HStack {
-                Text("Lounge"); Spacer(); Text("Formal")
-            }
-            .font(.caption2).foregroundStyle(Theme.secondaryText)
+            DressinessScale(level: current)
         }
     }
 
