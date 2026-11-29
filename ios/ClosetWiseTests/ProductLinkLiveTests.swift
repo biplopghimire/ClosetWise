@@ -66,4 +66,18 @@ final class ProductLinkLiveTests: XCTestCase {
         XCTAssertEqual(AttributeGuesser.guessKind("essential popover hoodie"), .hoodie)
         XCTAssertEqual(AttributeGuesser.guessKind("linen blend shirt"), .shirt)
     }
+
+    func testDressesAreTheirOwnCategory() {
+        XCTAssertEqual(AttributeGuesser.guessKind("floral midi wrap dress"), .dress)
+        XCTAssertEqual(AttributeGuesser.guessKind("satin slip dress dress"), .dress)
+        XCTAssertEqual(AttributeGuesser.guessKind("denim jumpsuit"), .dress)
+        XCTAssertEqual(AttributeGuesser.category(for: .dress), .dress)
+        // Not dresses.
+        XCTAssertEqual(AttributeGuesser.guessKind("slim dress shirt"), .shirt)
+        XCTAssertEqual(AttributeGuesser.guessKind("wool dress pants"), .trousers)
+        XCTAssertEqual(AttributeGuesser.guessKind("leather dress shoes"), .shoes)
+        XCTAssertEqual(AttributeGuesser.guessKind("pleated midi skirt"), .skirt)
+        XCTAssertEqual(CaptureGuide.dress.kind, .dress)
+        XCTAssertEqual(CaptureGuide.dress.category, .dress)
+    }
 }

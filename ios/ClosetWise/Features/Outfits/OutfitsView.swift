@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The Outfits tab: build a look one row at a time.
 ///
-/// Each row is a piece of the outfit (layer, top, bottom or dress, shoes, accessory). Swipe a row
+/// Each row is a piece of the outfit (layer, top or dress, bottom, shoes, accessory). Swipe a row
 /// to change just that piece; "ClosetWise pick" steps through the best distinct looks, and locking a
 /// row re-ranks around it and marks suggested pieces with a sparkle. Occasion chips
 /// set how dressed up it should be.
@@ -11,6 +11,8 @@ struct OutfitsView: View {
     @Environment(AppRouter.self) private var router
     @State private var builder = OutfitBuilder()
     @State private var logged = false
+    /// The user opened the bottom row under a dress (it starts folded away).
+    @State private var bottomUnderDress = false
 
     private var outfit: Outfit? { builder.outfit }
     private var loved: Bool { outfit.map { store.lovedCombos.contains($0.id) } ?? false }
@@ -21,16 +23,20 @@ struct OutfitsView: View {
                 header
                 if builder.canBuild, let outfit {
                     occasionChips
-                    if builder.hasDresses && builder.hasSeparates { modePicker }
                     // The summary strip pins to the top while the rows scroll under it.
                     Section {
                         ForEach(builder.rows) { row in
+                            if row.slot == .bottom, folded(outfit) {
+                                FoldedBottomRow { withAnimation(.snappy) { bottomUnderDress = true } }
+                                    .transition(.opacity.combined(with: .move(edge: .top)))
+                            } else {
                             SlotRow(row: row, height: Self.height(for: row.slot),
                                     position: position(for: row.slot),
                                     locked: builder.locked.contains(row.slot),
                                     suggested: Set(builder.suggested[row.slot] ?? []),
                                     source: builder.suggestionSource) {
                                 withAnimation(.snappy) { builder.toggleLock(row.slot) }
+                            }
                             }
                         }
                     } header: {
@@ -63,6 +69,13 @@ struct OutfitsView: View {
         .onChange(of: store.items) { builder.configure(items: store.items, signals: store.outfitSignals, profile: store.styleContext) }
         .onChange(of: store.preferences) { builder.configure(items: store.items, signals: store.outfitSignals, profile: store.styleContext) }
         .onChange(of: router.outfitStart) { startFromRouter() }
+        // A newly chosen dress starts with its bottom row folded away again.
+        .onChange(of: outfit?.dress?.id) { withAnimation(.snappy) { bottomUnderDress = false } }
+    }
+
+    /// With a dress on and no bottom, the bottom row folds into a slim "Add a bottom" bar.
+    private func folded(_ outfit: Outfit) -> Bool {
+        outfit.dress != nil && outfit.bottom == nil && !bottomUnderDress && !builder.locked.contains(.bottom)
     }
 
     private func startFromRouter() {
@@ -86,7 +99,6 @@ struct OutfitsView: View {
         switch slot {
         case .layer: 92
         case .top: 112
-        case .dress: 172
         case .bottom: 124
         case .shoes: 60
         case .accessory: 52
@@ -125,16 +137,6 @@ struct OutfitsView: View {
             }
             .padding(.horizontal, Theme.pad)
         }
-    }
-
-    private var modePicker: some View {
-        Picker("Outfit type", selection: Binding(get: { builder.mode }, set: { mode in withAnimation(.snappy) { builder.setMode(mode) } })) {
-            Text("Separates").tag(OutfitBuilder.Mode.separates)
-            Text("Dress").tag(OutfitBuilder.Mode.dress)
-        }
-        .pickerStyle(.segmented)
-        .frame(maxWidth: 240)
-        .padding(.horizontal, Theme.pad)
     }
 
     private func toggleLove() {
@@ -229,6 +231,31 @@ struct OutfitsView: View {
 // MARK: - Row
 
 /// One piece of the outfit: swipe sideways through every piece that fits this slot.
+/// The bottom row folded away under a dress: tap to open it and swipe in a bottom.
+private struct FoldedBottomRow: View {
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 8) {
+                Image(systemName: "plus.circle").foregroundStyle(Theme.primary)
+                Text("Add a bottom").font(.caption.weight(.medium)).foregroundStyle(Theme.ink)
+                Text("optional with a dress").font(.caption2).foregroundStyle(Theme.secondaryText)
+                Spacer()
+                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Theme.secondaryText)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 40)
+            .background(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.border, style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, Theme.pad)
+        .accessibilityLabel("Add a bottom")
+        .accessibilityHint("Optional with a dress. Shows the bottoms row.")
+    }
+}
+
 private struct SlotRow: View {
     let row: OutfitBuilder.Row
     let height: CGFloat
@@ -308,7 +335,7 @@ private struct SlotRow: View {
                 .onAppear { recentre(proxy) }
                 // A new pick reorders the row: put the new pick in the middle again.
                 .onChange(of: row.entries.map(\.id)) { recentre(proxy) }
-                // A new pick (or a mode switch) chose a different piece: scroll to it.
+                // A new pick (or a dress taking the bottom off) chose a different piece: scroll to it.
                 .onChange(of: position) { _, new in if new != swipedTo { recentre(proxy) } }
                 }
             }

@@ -1,15 +1,15 @@
 import Foundation
 
-/// Where a piece goes in an outfit. A dress takes the place of a top and a bottom.
+/// Where a piece goes in an outfit. A dress goes in the top slot; an outfit with a dress
+/// leaves the bottom empty unless the user adds one.
 enum OutfitSlot: String, CaseIterable, Identifiable {
-    case layer, top, dress, bottom, shoes, accessory
+    case layer, top, bottom, shoes, accessory
     var id: String { rawValue }
 
     init?(_ category: ItemCategory) {
         switch category {
         case .outerwear: self = .layer
-        case .top: self = .top
-        case .dress: self = .dress
+        case .top, .dress: self = .top
         case .bottom: self = .bottom
         case .shoes: self = .shoes
         case .accessory: self = .accessory
@@ -20,7 +20,6 @@ enum OutfitSlot: String, CaseIterable, Identifiable {
         switch self {
         case .layer: .outerwear
         case .top: .top
-        case .dress: .dress
         case .bottom: .bottom
         case .shoes: .shoes
         case .accessory: .accessory
@@ -31,7 +30,6 @@ enum OutfitSlot: String, CaseIterable, Identifiable {
         switch self {
         case .layer: "Layer"
         case .top: "Top"
-        case .dress: "Dress"
         case .bottom: "Bottom"
         case .shoes: "Shoes"
         case .accessory: "Accessory"
@@ -44,10 +42,9 @@ enum OutfitSlot: String, CaseIterable, Identifiable {
 
 struct Outfit: Identifiable, Hashable {
     var id: String { Outfit.comboKey(pieces.map(\.id)) }
-    /// Either top + bottom, or a dress.
+    /// A top or a dress. With a top there's always a bottom; with a dress the bottom is optional.
     var top: WardrobeItem?
     var bottom: WardrobeItem?
-    var dress: WardrobeItem?
     var shoes: WardrobeItem
     var layer: WardrobeItem?
     var accessory: WardrobeItem?
@@ -57,22 +54,27 @@ struct Outfit: Identifiable, Hashable {
     /// How well the pieces suit the user's style, 0…100.
     var styleScore: Int = 60
 
-    var pieces: [WardrobeItem] { [layer, top, dress, bottom, shoes, accessory].compactMap { $0 } }
+    /// The dress, when the top slot holds one.
+    var dress: WardrobeItem? { top?.category == .dress ? top : nil }
+
+    var pieces: [WardrobeItem] { [layer, top, bottom, shoes, accessory].compactMap { $0 } }
     func contains(_ item: WardrobeItem) -> Bool { pieces.contains { $0.id == item.id } }
 
     func item(in slot: OutfitSlot) -> WardrobeItem? {
         switch slot {
         case .layer: layer
         case .top: top
-        case .dress: dress
         case .bottom: bottom
         case .shoes: shoes
         case .accessory: accessory
         }
     }
 
-    /// The slots this outfit uses (dress outfits have no top or bottom row).
-    var slots: [OutfitSlot] { dress == nil ? [.layer, .top, .bottom, .shoes, .accessory] : [.layer, .dress, .shoes, .accessory] }
+    /// The rows an outfit shows. A dress sits in the top row; its bottom row starts on "no bottom".
+    var slots: [OutfitSlot] { [.layer, .top, .bottom, .shoes, .accessory] }
+
+    /// Rows that may be empty in this outfit.
+    func isOptional(_ slot: OutfitSlot) -> Bool { slot.isOptional || (slot == .bottom && dress != nil) }
 
     static func comboKey(_ ids: [UUID]) -> String { ids.map(\.uuidString).sorted().joined(separator: "|") }
 }
@@ -153,7 +155,7 @@ enum OutfitEngine {
 
     /// `recentlyShown` sinks outfits the user saw in the last few days, so ideas stay fresh;
     /// `seed` varies which pieces a big closet's round uses (nil = the best-suited ones).
-    /// `locked` pins pieces into their slots (a locked dress rules out tops and bottoms).
+    /// `locked` pins pieces into their slots (a locked dress rules out tops; a bottom only if that's locked too).
     static func ranking(from items: [WardrobeItem], signals: StyleSignals = .init(), recentlyShown: [String: Date] = [:],
                         seed: UInt64? = nil, caps: Caps = .init(), locked: [WardrobeItem] = []) -> Ranking {
         let style = styleFits(items, signals)
@@ -164,10 +166,10 @@ enum OutfitEngine {
 
         // Pieces for one slot: the locked one, or those the weather and occasion allow,
         // best-suited first (with a shuffle when sampling).
-        func pick(_ slot: OutfitSlot, _ cap: Int) -> (items: [WardrobeItem], all: Bool) {
-            if let pinned = lockedBySlot[slot] { return ([pinned], true) }
+        func pick(_ slot: OutfitSlot, _ category: ItemCategory, _ cap: Int) -> (items: [WardrobeItem], all: Bool) {
+            if let pinned = lockedBySlot[slot] { return pinned.category == category ? ([pinned], true) : ([], true) }
             let pool = items.filter { item in
-                OutfitSlot(item.category) == slot
+                item.category == category
                     && (signals.weather.map { Warmth.wearable(item, $0) } ?? true)
                     && (signals.occasion?.allows(item) ?? true)
             }
@@ -180,20 +182,23 @@ enum OutfitEngine {
             return (ranked.sorted { $0.1 > $1.1 }.prefix(cap).map(\.0), false)
         }
 
-        let wantsDress = lockedBySlot[.dress] != nil
-        let wantsSeparates = lockedBySlot[.top] != nil || lockedBySlot[.bottom] != nil
+        let lockedDress = lockedBySlot[.top]?.category == .dress
         let none: (items: [WardrobeItem], all: Bool) = ([], true)
-        let tops = wantsDress ? none : pick(.top, caps.tops)
-        let bottoms = wantsDress ? none : pick(.bottom, caps.bottoms)
-        let dresses = wantsSeparates ? none : pick(.dress, caps.dresses)
-        let shoes = pick(.shoes, caps.shoes), layers = pick(.layer, caps.layers)
+        let tops = lockedDress ? none : pick(.top, .top, caps.tops)
+        // A dress goes without a bottom unless the user locked one in with it.
+        let bottoms: (items: [WardrobeItem], all: Bool) = lockedDress ? (lockedBySlot[.bottom].map { (items: [$0], all: true) } ?? none) : pick(.bottom, .bottom, caps.bottoms)
+        let dresses = lockedBySlot[.bottom] != nil && !lockedDress ? none : pick(.top, .dress, caps.dresses)
+        let shoes = pick(.shoes, .shoes, caps.shoes), layers = pick(.layer, .outerwear, caps.layers)
         let accessory = lockedBySlot[.accessory]
         let freshCutoff = Date.now.addingTimeInterval(-3 * 86_400)
 
         // Bases: top + bottom, or a dress. Each gets shoes, then plain and with up to two layers.
         var bases: [[WardrobeItem]] = []
         for top in tops.items { for bottom in bottoms.items { bases.append([top, bottom]) } }
-        for dress in dresses.items { bases.append([dress]) }
+        for dress in dresses.items {
+            if lockedDress && !bottoms.items.isEmpty { bottoms.items.forEach { bases.append([dress, $0]) } }
+            else { bases.append([dress]) }
+        }
 
         var kept: [(pieces: [WardrobeItem], score: Double)] = []
         for base in bases {
@@ -279,8 +284,7 @@ enum OutfitEngine {
         let candidates = items.filter { OutfitSlot($0.category) == slot }
         let scored = candidates.map { item -> (WardrobeItem, Double) in
             var pieces = others
-            if slot == .dress { pieces.removeAll { $0.category == .top || $0.category == .bottom } }
-            if slot == .top || slot == .bottom { pieces.removeAll { $0.category == .dress } }
+            if item.category == .dress { pieces.removeAll { $0.category == .bottom } }   // judged as worn on its own
             pieces.append(item)
             let s = score(pieces, signals: signals, style: style) ?? -20
             let allowed = signals.occasion?.allows(item) ?? true
@@ -290,12 +294,22 @@ enum OutfitEngine {
     }
 
     /// Rebuilds an outfit with one slot changed (nil empties an optional slot), with fresh title and reason.
+    /// Putting on a dress takes the bottom off unless `keepBottom`; going back to a top with no
+    /// bottom on adds the bottom that goes best with it.
     static func replacing(_ slot: OutfitSlot, with item: WardrobeItem?, in outfit: Outfit, from items: [WardrobeItem],
-                          signals: StyleSignals = .init()) -> Outfit? {
+                          signals: StyleSignals = .init(), keepBottom: Bool = false) -> Outfit? {
         var pieces = outfit.pieces.filter { OutfitSlot($0.category) != slot }
-        if slot == .dress, item != nil { pieces.removeAll { $0.category == .top || $0.category == .bottom } }
-        if slot == .top || slot == .bottom, item != nil { pieces.removeAll { $0.category == .dress } }
         if let item { pieces.append(item) }
+        if slot == .top, let item {
+            if item.category == .dress, !keepBottom { pieces.removeAll { $0.category == .bottom } }
+            if item.category == .top, !pieces.contains(where: { $0.category == .bottom }) {
+                var bare = outfit
+                bare.top = item
+                bare.bottom = nil
+                guard let bottom = alternatives(for: .bottom, in: bare, from: items, signals: signals).first else { return nil }
+                pieces.append(bottom)
+            }
+        }
         let style = styleFits(items, signals)
         let s = score(pieces, signals: signals, style: style) ?? -10
         return describe(pieces, score: s, signals: signals, style: style)
@@ -484,7 +498,7 @@ enum OutfitEngine {
         // Rotate among the three strongest reasons so a run of ideas doesn't repeat itself.
         let pick = reasons.count > 1 && !signals.loved.contains(key)
             ? key.unicodeScalars.reduce(0) { $0 &+ Int($1.value) } % min(2, reasons.count) : 0
-        return Outfit(top: dress == nil ? top : nil, bottom: dress == nil ? bottom : nil, dress: dress, shoes: shoes,
+        return Outfit(top: dress ?? top, bottom: bottom, shoes: shoes,
                       layer: first(.outerwear), accessory: first(.accessory),
                       title: title(for: clothes, signals), reason: reasons[pick], score: score,
                       styleScore: Int(styleScore.rounded()))

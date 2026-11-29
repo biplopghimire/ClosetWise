@@ -4,12 +4,12 @@ import CoreGraphics
 /// Hanging pieces (tee … coat) are adapted from the clothing-rail component's artwork.
 enum GarmentKind: String, Codable, CaseIterable {
     case tee, knit, hoodie, shirt, jacket, coat
-    case trousers, skirt, shorts, shoes
+    case trousers, skirt, shorts, dress, shoes
 
     /// Hangs on the rail (vs. folded on the shelf).
     var hangs: Bool {
         switch self {
-        case .tee, .knit, .hoodie, .shirt, .jacket, .coat: true
+        case .tee, .knit, .hoodie, .shirt, .jacket, .coat, .dress: true
         default: false
         }
     }
@@ -40,7 +40,7 @@ enum GarmentKind: String, Codable, CaseIterable {
     }
 
     var hasHood: Bool { self == .hoodie }
-    var longSleeve: Bool { self != .tee }
+    var longSleeve: Bool { self != .tee && self != .dress }
 }
 
 struct GarmentArt {
@@ -71,6 +71,7 @@ enum GarmentArtLibrary {
         case .trousers: trousers
         case .skirt: skirt
         case .shorts: shorts
+        case .dress: dress
         case .shoes: shoes
         }
     }
@@ -326,6 +327,17 @@ enum GarmentArtLibrary {
         seams: ["M82,58 L62,272", "M100,58 L100,276", "M118,58 L138,272", "M70,58 L42,268", "M130,58 L158,268"],
         stitches: ["M28,262 C70,272 130,272 172,262"],
         folds: ["M90,70 C84,150 80,210 76,270", "M110,70 C116,150 120,210 124,270"]
+    )
+
+    /// Sleeveless A-line dress, straps at the hanger's shoulders, fitted waist, flared skirt.
+    static let dress = GarmentArt(
+        body: "M64,40 L78,36 C86,52 114,52 122,36 L136,40 C134,60 136,80 142,98 C140,112 134,122 132,132 C146,180 162,236 172,292 C130,302 70,302 28,292 C38,236 54,180 68,132 C66,122 60,112 58,98 C64,80 66,60 64,40 Z",
+        under: "M78,36 C88,32 112,32 122,36 C114,52 86,52 78,36 Z",
+        ribs: ["M78,36 C86,52 114,52 122,36 L125,38 C116,56 84,56 75,38 Z"],
+        panels: [("M68,132 C88,137 112,137 132,132 L134,142 C112,147 88,147 66,142 Z", -0.06)],
+        seams: ["M68,132 C88,137 112,137 132,132", "M58,98 C62,112 66,122 68,132", "M142,98 C138,112 134,122 132,132"],
+        stitches: ["M32,286 C70,295 130,295 168,286"],
+        folds: ["M84,146 C80,196 72,244 62,294", "M116,146 C120,196 128,244 138,294", "M100,148 C99,200 101,248 100,298", "M80,60 C84,80 82,100 78,124"]
     )
 
     static let shorts = GarmentArt(

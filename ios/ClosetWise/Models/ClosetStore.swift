@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UIKit
+import ImageIO
 
 /// App state: the closet, outfit history and style profile.
 /// Saved to a local JSON file for now; Supabase sync replaces this in Phase 1.
@@ -285,12 +286,27 @@ final class ClosetStore {
     }
 
     private static let photoCache = NSCache<NSString, UIImage>()
+    /// Longest side, in pixels, a closet photo is decoded at. Older photos were saved at 3× this.
+    static let photoPixels = 1024
 
     static func photo(_ name: String) -> UIImage? {
         if let hit = photoCache.object(forKey: name as NSString) { return hit }
-        guard let image = UIImage(contentsOfFile: photoDirectory.appendingPathComponent(name).path) else { return nil }
+        guard let image = downsampled(photoDirectory.appendingPathComponent(name), maxPixels: photoPixels) else { return nil }
         photoCache.setObject(image, forKey: name as NSString)
         return image
+    }
+
+    /// Decodes an image file straight to a small bitmap, without loading the full-size picture into memory.
+    private static func downsampled(_ url: URL, maxPixels: Int) -> UIImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg)
     }
 
     private static var cutoutFlags: [String: Bool] = [:]
@@ -361,6 +377,23 @@ extension UIImage {
         guard longest > maxSide else { return self }
         let scale = maxSide / longest
         let target = CGSize(width: size.width * scale, height: size.height * scale)
-        return UIGraphicsImageRenderer(size: target).image { _ in draw(in: CGRect(origin: .zero, size: target)) }
+        // Scale 1, so maxSide is pixels. The default (screen scale) made "1024" come out as 3072 px.
+        let format = UIGraphicsImageRendererFormat.preferred()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: target, format: format).image { _ in draw(in: CGRect(origin: .zero, size: target)) }
+    }
+}
+
+/// Bumped whenever item photos appear on this phone (e.g. downloaded after the closet synced),
+/// so garment views that fell back to drawings redraw with the real photo.
+@Observable
+@MainActor
+final class PhotoLibrary {
+    static let shared = PhotoLibrary()
+    private(set) var version = 0
+
+    func photosChanged() {
+        GarmentSprites.shared.removeAll()
+        version += 1
     }
 }

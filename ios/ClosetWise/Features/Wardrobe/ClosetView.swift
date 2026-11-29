@@ -20,7 +20,10 @@ struct ClosetView: View {
     @State private var shelfWidth: CGFloat = 0
     private var selectedItem: WardrobeItem? { hanging.first { $0.id == selected } }
 
-    private func matches(_ item: WardrobeItem) -> Bool { filter == nil || item.category == filter }
+    /// Dresses show under Tops (they're worn in place of a top).
+    private func matches(_ item: WardrobeItem) -> Bool {
+        filter == nil || item.category == filter || (filter == .top && item.category == .dress)
+    }
 
     var body: some View {
         Group {
