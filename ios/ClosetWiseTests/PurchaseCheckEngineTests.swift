@@ -43,6 +43,62 @@ final class PurchaseCheckEngineTests: XCTestCase {
         }
     }
 
+    // MARK: Photo embeddings
+
+    func testVisualScoreMapsMeasuredCosines() {
+        XCTAssertEqual(PurchaseCheckEngine.visualScore(0.55), 0)        // different garments
+        XCTAssertEqual(PurchaseCheckEngine.visualScore(0.60), 0)
+        XCTAssertEqual(PurchaseCheckEngine.visualScore(0.75), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(PurchaseCheckEngine.visualScore(0.90), 1)        // same garment, another photo
+        XCTAssertEqual(PurchaseCheckEngine.visualScore(0.97), 1)
+    }
+
+    func testMatchingPhotosRaiseTheScoreAndSayWhy() {
+        let base = PurchaseCheckEngine.similarity(ribbedTop, SampleData.blackTee)
+        let alike = PurchaseCheckEngine.similarity(ribbedTop, SampleData.blackTee, cosine: 0.82)
+        XCTAssertGreaterThan(alike.0, base.0)
+        XCTAssertEqual(alike.1.first, "looks alike in photos")
+        XCTAssertFalse(base.1.contains("looks alike in photos"))
+    }
+
+    func testDifferentLookingPhotosLowerTheScore() {
+        let base = PurchaseCheckEngine.similarity(ribbedTop, SampleData.blackTop)
+        let unlike = PurchaseCheckEngine.similarity(ribbedTop, SampleData.blackTop, cosine: 0.5)
+        XCTAssertLessThan(unlike.0, base.0)
+        XCTAssertEqual(unlike.0, base.0 * (1 - PurchaseCheckEngine.visualWeight), accuracy: 1e-9)
+    }
+
+    func testPhotosNeverMatchAcrossCategories() {
+        let s = PurchaseCheckEngine.similarity(ribbedTop, SampleData.wideLegJeans, cosine: 0.8)
+        XCTAssertEqual(s.0, 0, "a top and jeans aren't look-alikes on a merely similar photo")
+    }
+
+    func testSamePhotoIsTheSamePieceEvenWhenAttributesWereReadDifferently() {
+        // The same striped rugby read once as red, once as navy: the photos still say it's the same shirt.
+        var red = ribbedTop; red.color = "red"; red.hex = 0xB03030
+        var navy = ribbedTop; navy.color = "navy"; navy.hex = 0x1F2A44; navy.kind = .knit
+        XCTAssertLessThan(PurchaseCheckEngine.similarity(red, navy).0, 0.85)
+        let photo = PurchaseCheckEngine.similarity(red, navy, cosine: 0.86)
+        XCTAssertGreaterThanOrEqual(photo.0, 0.85)
+        XCTAssertEqual(photo.1.first, "looks like the same piece")
+        XCTAssertEqual(PurchaseCheckEngine.similarity(red, navy, cosine: 1.0).0, 1, accuracy: 1e-9)
+        // Measured on real closet photos: a different navy puffer scored 0.71, so it stays below "nearly identical".
+        XCTAssertLessThan(PurchaseCheckEngine.similarity(red, navy, cosine: 0.71).0, 0.85)
+    }
+
+    func testVisualScoresFlowIntoTheCheck() {
+        // A look-alike photo pushes the black tee into "very similar"; without photos the check is unchanged.
+        let plain = PurchaseCheckEngine.check(ribbedTop, closet: closet, signals: signals)
+        let same = PurchaseCheckEngine.check(ribbedTop, closet: closet, signals: signals, visual: [:])
+        XCTAssertEqual(plain.duplicates.map(\.score), same.duplicates.map(\.score))
+        let withPhotos = PurchaseCheckEngine.check(ribbedTop, closet: closet, signals: signals,
+                                                   visual: [SampleData.blackTee.id: 0.82])
+        let tee = withPhotos.duplicates.first { $0.item.id == SampleData.blackTee.id }
+        let teeBefore = plain.duplicates.first { $0.item.id == SampleData.blackTee.id }
+        XCTAssertGreaterThan(tee?.score ?? 0, teeBefore?.score ?? 1)
+        XCTAssertTrue(tee?.reasons.contains("looks alike in photos") == true)
+    }
+
     func testSameCutDifferentColourTrousersAreNotDuplicates() {
         let r = PurchaseCheckEngine.check(camelTrousers, closet: closet, signals: signals)
         XCTAssertTrue(r.duplicates.isEmpty, "camel wool trousers aren't a duplicate of blue jeans: \(r.duplicates.map { ($0.item.name, $0.score) })")

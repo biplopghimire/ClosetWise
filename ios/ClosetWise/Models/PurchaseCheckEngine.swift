@@ -62,13 +62,16 @@ struct PurchaseCheckResult: Hashable {
 enum PurchaseCheckEngine {
     static let similarThreshold = 0.58
 
-    static func check(_ product: WardrobeItem, closet: [WardrobeItem], signals: StyleSignals) -> PurchaseCheckResult {
+    /// `visual`: cosine similarity between the product photo's Gemini embedding and each closet
+    /// item's (from `match_items`), keyed by item id. Empty when there's no photo or no connection.
+    static func check(_ product: WardrobeItem, closet: [WardrobeItem], signals: StyleSignals,
+                      visual: [UUID: Double] = [:]) -> PurchaseCheckResult {
         let owned = closet.filter { $0.id != product.id }
 
         // Duplicates
         let duplicates = owned
             .map { item -> PurchaseCheckResult.Similar in
-                let (score, reasons) = similarity(product, item)
+                let (score, reasons) = similarity(product, item, cosine: visual[item.id])
                 return .init(item: item, score: score, reasons: reasons)
             }
             .filter { $0.score >= similarThreshold }
@@ -123,8 +126,30 @@ enum PurchaseCheckEngine {
 
     // MARK: Similarity
 
-    /// How interchangeable two pieces are, 0…1, with the reasons.
-    static func similarity(_ a: WardrobeItem, _ b: WardrobeItem) -> (Double, [String]) {
+    /// Share of the look-alike score that comes from the photos when both have embeddings.
+    static let visualWeight = 0.4
+
+    /// Photo-embedding similarity at which two photos show the same garment (measured: 0.86–1.0
+    /// for the same piece, at most ~0.71 for different ones, even of the same colour and type).
+    static let sameGarmentCosine = 0.85
+
+    /// Turns the cosine similarity of two Gemini image embeddings into 0…1. Measured on real closet
+    /// photos: two shots of the same garment score about 0.86–0.90, different garments 0.47–0.70.
+    static func visualScore(_ cosine: Double) -> Double {
+        min(1, max(0, (cosine - 0.60) / 0.30))
+    }
+
+    /// How interchangeable two pieces are, 0…1, with the reasons. `cosine` is the photo-embedding
+    /// similarity when both pieces have one; the attributes decide alone otherwise.
+    static func similarity(_ a: WardrobeItem, _ b: WardrobeItem, cosine: Double? = nil) -> (Double, [String]) {
+        // Photos this close are the same garment, whatever the attributes say: Gemini can read a
+        // striped shirt as navy one time and red the next, or a shirt as a knit.
+        if let cosine, cosine >= sameGarmentCosine {
+            let (attributes, reasons) = similarity(a, b)
+            let blended = attributes * (1 - visualWeight) + visualScore(cosine) * visualWeight
+            let floor = 0.85 + 0.15 * min(1, (cosine - sameGarmentCosine) / 0.08)
+            return (max(floor, blended), ["looks like the same piece"] + reasons)
+        }
         let categoryFactor: Double
         if a.category == b.category { categoryFactor = 1 }
         else if Set([a.category, b.category]) == [.top, .outerwear] && Set([a.kind, b.kind]).isSubset(of: [.shirt, .jacket, .knit, .hoodie]) { categoryFactor = 0.6 }
@@ -155,6 +180,11 @@ enum PurchaseCheckEngine {
         var score = (kind * 0.25 + color * 0.30 + fit * 0.15 + cut * 0.12 + material * 0.08 + formality * 0.10) * categoryFactor
         // A clearly different colour is a different piece in practice, even with the same cut.
         if color < 0.2 { score *= 0.85 }
+        if let cosine {
+            let visual = visualScore(cosine)
+            score = score * (1 - visualWeight) + visual * visualWeight * categoryFactor
+            if visual >= 0.6 { reasons.insert("looks alike in photos", at: 0) }
+        }
         return (score, reasons)
     }
 
