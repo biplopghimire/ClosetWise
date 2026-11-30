@@ -247,8 +247,8 @@ final class ClosetStore {
 
     // MARK: Purchase checks
 
-    func check(_ product: WardrobeItem) -> PurchaseCheckResult {
-        PurchaseCheckEngine.check(product, closet: items, signals: signals)
+    func check(_ product: WardrobeItem, visual: [UUID: Double] = [:]) -> PurchaseCheckResult {
+        PurchaseCheckEngine.check(product, closet: items, signals: signals, visual: visual)
     }
 
     /// Saves the check with the user's decision; buying adds the piece to the closet.

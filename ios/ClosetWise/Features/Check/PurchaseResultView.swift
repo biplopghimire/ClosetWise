@@ -3,8 +3,13 @@ import SwiftUI
 /// Screen 5 · Purchase check results: duplicates, style fit, compatibility, cost per wear.
 struct PurchaseResultView: View {
     @Environment(ClosetStore.self) private var store
-    let result: PurchaseCheckResult
+    @State private var result: PurchaseCheckResult
     let onFinish: () -> Void
+
+    init(result: PurchaseCheckResult, onFinish: @escaping () -> Void) {
+        _result = State(initialValue: result)
+        self.onFinish = onFinish
+    }
 
     @State private var gemini: PurchaseCheckService.Judgment?
     @State private var geminiTask: GeminiTask?
@@ -68,6 +73,16 @@ struct PurchaseResultView: View {
             let task = PurchaseCheckService.makeTask(similar: min(5, result.duplicates.count), hasPhoto: result.product.photo != nil)
             geminiTask = task
             task.begin()
+            // Look-alikes by photo: embed the item and search the closet's embeddings, then
+            // re-run the check with the visual scores blended in.
+            if result.product.photo != nil {
+                task.step(0)
+                let visual = await VisualMatch.scores(for: result.product)
+                if !visual.isEmpty {
+                    let product = result.product
+                    withAnimation { result = store.check(product, visual: visual) }
+                }
+            }
             let judgment = await PurchaseCheckService.judge(result, store: store, progress: task)
             withAnimation { gemini = judgment }
         }

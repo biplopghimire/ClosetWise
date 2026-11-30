@@ -44,8 +44,11 @@ enum PurchaseCheckService {
         let image_base64: String?
     }
 
+    /// Runs first when the item has a photo (see `VisualMatch`).
+    static let visualStep = "Holding the photo up against your closet"
+
     @MainActor static func makeTask(similar: Int, hasPhoto: Bool) -> GeminiTask {
-        GeminiTask(title: "ClosetWise is trying it on", steps: [
+        GeminiTask(title: "ClosetWise is trying it on", steps: (hasPhoto ? [visualStep] : []) + [
             "Unlocking your closet",
             similar == 0
                 ? "Taking the item\(hasPhoto ? " photo" : "") and your style to the fitting room"
@@ -58,10 +61,12 @@ enum PurchaseCheckService {
     /// the on-device result stands on its own.
     @MainActor
     static func judge(_ r: PurchaseCheckResult, store: ClosetStore, progress: GeminiTask? = nil) async -> Judgment? {
-        progress?.step(0)
+        // The last three steps are this call's; a photo check may come first.
+        let base = max(0, (progress?.steps.count ?? 3) - 3)
+        progress?.step(base)
         guard let client = SupabaseService.client else { progress?.fail("Supabase isn't configured — showing the on-device check."); return nil }
         guard await Cloud.shared.ensureSession() != nil else { progress?.fail("Couldn't sign in — showing the on-device check."); return nil }
-        progress?.step(1)
+        progress?.step(base + 1)
         let image = r.product.photo.flatMap(ClosetStore.photo)?.resized(maxSide: 768).jpegData(compressionQuality: 0.7)?.base64EncodedString()
         let request = Request(
             product: Piece(r.product),
@@ -76,7 +81,7 @@ enum PurchaseCheckService {
             profile: store.styleContext,
             image_base64: image
         )
-        progress?.step(2)
+        progress?.step(base + 2)
         do {
             let judgment: Judgment = try await client.functions.invoke("gemini", options: SupabaseService.geminiOptions(body: request))
             progress?.succeed("ClosetWise agrees with the evidence below" + (judgment.verdict == r.verdict.rawValue ? "." : " — see its verdict above."))
